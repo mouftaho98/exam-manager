@@ -169,7 +169,7 @@ Open `https://uoft-rollcall.duckdns.org`, sign up, and confirm the browser conso
 
 ### Staging without a domain (plain HTTP)
 
-Until you have a hostname, `k8s/plain/` exposes both Services over HTTP on port 80 with one load balancer each. Browsers block camera access on plain HTTP, so QR scanning won't work, but the typed-email and barcode check-in still do. Create both load balancers first to get their IPs, because each address is needed by the other component.
+Until you have a hostname, `k8s/plain/` exposes both Services over HTTP on port 80 with one load balancer each. Browsers block camera access on plain HTTP, so camera barcode scanning won't work, but typed check-in still does. Create both load balancers first to get their IPs, because each address is needed by the other component.
 
 ```sh
 kubectl -n exam-manager apply -f k8s/plain/api-public.yaml -f k8s/plain/web-public.yaml

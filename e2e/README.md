@@ -144,4 +144,3 @@ Before running, install `api/` and `web/` (`npm ci` in each, plus `npx prisma ge
 - **Camera scanning.** Headless Chromium has no camera. A scan fills in the same student number as typing it, so the typed path covers the logic.
 - **Live updates across API pods.** These tests run one API. Redis fan-out between pods is checked on the cluster (PR #6).
 - **Load.** Bursty check-in traffic is covered by the k6 test in PR #6.
-- **QR codes.** We decided to check students in with their ID card instead.

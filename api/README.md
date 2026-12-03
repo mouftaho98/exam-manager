@@ -65,13 +65,13 @@ The container runs `prisma migrate deploy` before starting, so a new image appli
 - **Invites.** Uploading a roster or adding a member creates the person's `User` if they don't have one yet (with no password), plus an `OfferingMember` with an invite link. The person registers or signs in *with the invited email*, then accepts. Registering with that email takes over the existing record, so roster details carry over. Until they accept, their status is `INVITED`.
 - **Rooms** are shared between courses. Each row can have a different length, and gaps in `col` are aisles.
 - **Seating** places students who need an accessible seat first, then left-handed students, then everyone else at random. It keeps one empty seat between students while the room allows it, and never uses broken seats. Instructors and proctors can both move, swap or unseat students afterwards. Accessible and left-handed seats are a preference: if a room has none or too few, those students get ordinary seats and the result includes a warning. Invited students who haven't accepted yet still get a seat. Accessibility and left-handed needs come from each student's own profile.
-- **Check-in codes.** Each student gets one 6-character code per exam; the QR code just encodes it. The code survives regenerating the seating and manual moves.
+- **Check-in.** Proctors scan the barcode on the student's ID card, type the student number, or pick the student from the list.
 - **What a roster can change.** For a person who already exists, the student number is updated. Their name is only updated if they haven't registered yet.
 
 ## Errors
 
 Every error looks like `{ "error": { "code": "...", "message": "...", "details": ... } }`.
-Codes to handle in the UI: `unauthorized`, `forbidden`, `not_found`, `validation_error`, `email_taken`, `instructor_not_approved`, `already_instructor`, `course_exists`, `offering_exists`, `already_member`, `last_instructor`, `seat_taken`, `room_in_use`, `wrong_room`, `unknown_code`, `no_seat`, `checkin_started`.
+Codes to handle in the UI: `unauthorized`, `forbidden`, `not_found`, `validation_error`, `email_taken`, `instructor_not_approved`, `already_instructor`, `course_exists`, `offering_exists`, `already_member`, `last_instructor`, `seat_taken`, `room_in_use`, `wrong_room`, `unknown_student`, `no_seat`, `checkin_started`.
 
 ## Endpoints
 
@@ -85,7 +85,7 @@ All routes except `/auth/*`, `GET /invites/:token`, `/health` and `/ready` need 
 | GET | `/me` | signed in | user (name, student number, accessibility) + every offering with my role |
 | PATCH | `/me` | signed in | `{ firstName?, lastName?, needsAccessible?, leftHanded? }` |
 | POST | `/me/instructor-request` | signed in | ask for instructor access (status becomes `PENDING`) |
-| GET | `/me/exams` | signed in | my exams as a student: offering, seat, room, `checkinCode`, `checkedInAt` |
+| GET | `/me/exams` | signed in | my exams as a student: offering, seat, room, `checkedInAt` |
 
 ### Invites
 | Method | Path | Who | Notes |
@@ -134,7 +134,7 @@ All routes except `/auth/*`, `GET /invites/:token`, `/health` and `/ready` need 
 |---|---|---|---|
 | POST | `/offerings/:id/exams` | instructor | `{ title, startsAt (ISO), durationMinutes, roomIds? }` |
 | GET | `/offerings/:id/exams` | member | |
-| GET | `/exams/:id` | member | staff get counts; students get `mySeat` (code, seat and room map) |
+| GET | `/exams/:id` | member | staff get counts; students get `mySeat` (seat and room map) |
 | PATCH / DELETE | `/exams/:id` | instructor | |
 | PUT | `/exams/:id/rooms` | instructor | `{ roomIds }` |
 | POST | `/exams/:id/seating/generate` | instructor | `{ seed? }` → `{ assigned, unassigned[], warnings[], seed }`. Refused once check-in starts |
@@ -145,7 +145,7 @@ All routes except `/auth/*`, `GET /invites/:token`, `/health` and `/ready` need 
 ### Check-in
 | Method | Path | Who | Body / notes |
 |---|---|---|---|
-| POST | `/exams/:id/checkins` | staff | `{ roomId, code }` or `{ roomId, studentId }`. 201 `checked_in`, or 200 `already_checked_in` on a retry. 409 `wrong_room` says where the student belongs (`details.room`, `details.seat`) and records nothing |
+| POST | `/exams/:id/checkins` | staff | `{ roomId, studentNumber }` or `{ roomId, studentId }`. 201 `checked_in`, or 200 `already_checked_in` on a retry. 409 `wrong_room` says where the student belongs (`details.room`, `details.seat`) and records nothing |
 | DELETE | `/exams/:id/checkins/:studentId` | staff | undo a check-in |
 | GET | `/exams/:id/attendance` | staff | totals, per-room counts, list of missing students |
 

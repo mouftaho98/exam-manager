@@ -50,7 +50,7 @@ meRouter.patch("/", async (req, res) => {
   res.json({ user: userDto(user) });
 });
 
-/** Student view: upcoming and past exams across all my offerings, with my seat and check-in code. */
+/** Student view: upcoming and past exams across all my offerings, with my seat. */
 meRouter.get("/exams", async (req, res) => {
   // Every offering where I'm a student, with its exams and my seat in each.
   const memberships = await prisma.offeringMember.findMany({
@@ -75,7 +75,6 @@ meRouter.get("/exams", async (req, res) => {
         offering: offeringDto(m.offering),
         seat: a ? seatDto(a.seat) : null,
         room: a ? { id: a.seat.room.id, name: a.seat.room.name, building: a.seat.room.building } : null,
-        checkinCode: a?.checkinCode ?? null,
         checkedInAt: c?.checkedInAt ?? null,
       };
     }),

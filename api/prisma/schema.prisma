@@ -180,7 +180,6 @@ model ExamRoom {
 }
 
 // One seat per student per exam, one student per seat per exam.
-// checkinCode is what the student's QR code encodes.
 model SeatAssignment {
   id           String       @id @default(cuid())
   examId       String
@@ -190,15 +189,13 @@ model SeatAssignment {
   seatId       String
   seat         Seat         @relation(fields: [seatId], references: [id], onDelete: Restrict)
   roomId       String // copy of seat.roomId, for fast per-room queries
-  checkinCode  String // 6 characters, kept when seating is regenerated
   manual       Boolean      @default(false) // true when moved by staff
   updatedAt    DateTime     @updatedAt
 
-  // The database itself guarantees: one seat per student, one student per
-  // seat, and no two students with the same code, all per exam.
+  // The database itself guarantees: one seat per student and one student per
+  // seat, per exam.
   @@unique([examId, studentId])
   @@unique([examId, seatId])
-  @@unique([examId, checkinCode])
   @@index([examId, roomId])
 }
 

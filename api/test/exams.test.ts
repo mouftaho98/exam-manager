@@ -24,7 +24,6 @@ describe("rooms, exams and seating", () => {
   let roomA: { id: string; rows: { seats: { id: string; label: string }[] }[] };
   let roomB: { id: string };
   let examId: string;
-  let anaCode: string;
 
   // Every seat across the exam's rooms, from the staff seating map.
   const allSeats = async (): Promise<SeatView[]> => {
@@ -110,13 +109,10 @@ describe("rooms, exams and seating", () => {
     expect(seats.some((s) => s.broken && s.student)).toBe(false);
   });
 
-  it("shows a student their own seat and check-in code", async () => {
+  it("shows a student their own seat", async () => {
     const res = await api().get("/me/exams").set(auth(student.token));
     expect(res.body.exams).toHaveLength(1);
     const exam = res.body.exams[0];
-    expect(exam.checkinCode).toMatch(/^[2-9A-HJ-NP-Z]{6}$/);
-    anaCode = exam.checkinCode;
-
     const detail = await api().get(`/exams/${examId}`).set(auth(student.token));
     expect(detail.body.mySeat.seat.label).toBe(exam.seat.label);
     expect(detail.body.mySeat.room.rows.length).toBeGreaterThan(0);
@@ -124,10 +120,10 @@ describe("rooms, exams and seating", () => {
     expect((await api().get(`/exams/${examId}/seating`).set(auth(student.token))).status).toBe(403);
   });
 
-  it("keeps check-in codes when seating is regenerated", async () => {
+  it("replaces the seating when it is regenerated", async () => {
     await api().post(`/exams/${examId}/seating/generate`).set(auth(instructor.token)).send({ seed: 99 });
     const res = await api().get("/me/exams").set(auth(student.token));
-    expect(res.body.exams[0].checkinCode).toBe(anaCode);
+    expect(res.body.exams[0].seat).not.toBeNull();
   });
 
   it("refuses to remove a room that has students seated in it", async () => {
@@ -158,7 +154,6 @@ describe("rooms, exams and seating", () => {
     expect((await api().patch(`/exams/${examId}/assignments/${anaMemberId}`).set(auth(proctor.token)).send({ seatId: broken.id })).status).toBe(400);
 
     const ana = await prisma.seatAssignment.findUniqueOrThrow({ where: { examId_studentId: { examId, studentId: anaMemberId } } });
-    expect(ana.checkinCode).toBe(anaCode); // moving doesn't change the code
     expect(ana.manual).toBe(true);
   });
 
@@ -172,7 +167,6 @@ describe("rooms, exams and seating", () => {
     expect(res.status).toBe(200);
     const again = await api().get("/me/exams").set(auth(student.token));
     expect(again.body.exams[0].seat.id).toBe(free.id);
-    expect(again.body.exams[0].checkinCode).toMatch(/^[2-9A-HJ-NP-Z]{6}$/);
   });
 
   it("handles many staff moving different students at the same time", async () => {
