@@ -1,6 +1,6 @@
 # Staging without a domain: the API on plain HTTP at the load balancer's IP.
 # Use ../api-public.yaml instead once you have a hostname and certificate.
-# Browsers block the camera on plain HTTP, so QR scanning won't work here.
+# Browsers block the camera on plain HTTP, so card scanning won't work here.
 apiVersion: v1
 kind: Service
 metadata:

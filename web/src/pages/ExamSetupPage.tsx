@@ -91,7 +91,7 @@ function SeatingSetupCard({ exam, counts, onChange }: { exam: Exam; counts: { st
     try { await api.put(`/exams/${exam.id}/rooms`, { roomIds }); onChange() } catch (e) { setError(errorMessage(e)) }
   }
   const generate = async () => {
-    if (exam.seatingGeneratedAt && !window.confirm('Reshuffle everyone? Students keep their check-in codes, but seats change.')) return
+    if (exam.seatingGeneratedAt && !window.confirm('Reshuffle everyone? Seats will change.')) return
     setError(''); setCleared('')
     try {
       setResult(await api.post(`/exams/${exam.id}/seating/generate`))

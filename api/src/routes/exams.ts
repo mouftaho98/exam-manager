@@ -14,7 +14,6 @@ import { prisma, serializable } from "../db.js";
 import { currentUser, requireAuth } from "../auth.js";
 import { INSTRUCTOR_ONLY, STAFF, requireExamRole, requireOfferingRole } from "../access.js";
 import { badRequest, conflict, HttpError, notFound } from "../errors.js";
-import { normalizeCheckinCode, uniqueCheckinCodes } from "../codes.js";
 import { assignSeats, seededRandom } from "../seating.js";
 import { publish } from "../realtime.js";
 import { personName, seatDto, seatRows } from "../serializers.js";
@@ -36,17 +35,16 @@ const roomsBody = z.object({ roomIds: z.array(z.string().min(1)).max(50) });
 // `seed` makes generation repeatable; leave it out for a random seating.
 const generateBody = z.object({ seed: z.number().int().optional() }).default({});
 const moveBody = z.object({ seatId: z.string().min(1), swap: z.boolean().optional() });
-// Check-in needs the room the proctor is in, plus either the student's code
-// (scanned from their QR) or their studentId (picked by name if they lost the code).
+// Check-in needs the room the proctor is in, plus either the student number
+// (scanned from their card or typed) or their studentId (picked from the list).
 const checkinBody = z
   .object({
     roomId: z.string().min(1),
-    code: z.string().trim().min(1).max(20).optional(),
     studentId: z.string().min(1).optional(),
     // From scanning a student card barcode, which encodes the student number.
     studentNumber: z.string().trim().min(1).max(50).optional(),
   })
-  .refine((b) => b.code || b.studentId || b.studentNumber, { message: "Send a check-in code, a studentId or a studentNumber" });
+  .refine((b) => b.studentId || b.studentNumber, { message: "Send a studentId or a studentNumber" });
 
 // The database client inside a transaction (same API as `prisma`).
 type Tx = Prisma.TransactionClient;
@@ -128,7 +126,6 @@ examsRouter.get("/exams/:examId", async (req, res) => {
       myRole: member.role,
       mySeat: assignment
         ? {
-            checkinCode: assignment.checkinCode,
             seat: seatDto(assignment.seat),
             room: {
               id: assignment.seat.room.id,
@@ -196,7 +193,7 @@ examsRouter.put("/exams/:examId/rooms", async (req, res) => {
 
 /**
  * Randomly seat every student in the offering across the exam's rooms.
- * Replaces the current seating, but keeps each student's check-in code.
+ * Replaces the current seating.
  * Refused once check-in has started.
  */
 examsRouter.post("/exams/:examId/seating/generate", async (req, res) => {
@@ -216,21 +213,14 @@ examsRouter.post("/exams/:examId/seating/generate", async (req, res) => {
       const roomIds = await examRoomIds(tx, exam.id);
       if (roomIds.length === 0) throw badRequest("Add at least one room to the exam first");
 
-      const [seats, students, previous] = await Promise.all([
+      const [seats, students] = await Promise.all([
         tx.seat.findMany({ where: { roomId: { in: roomIds } } }),
         tx.offeringMember.findMany({ where: { offeringId: exam.offeringId, role: "STUDENT" }, include: { user: true } }),
-        tx.seatAssignment.findMany({ where: { examId: exam.id } }),
       ]);
       // Work out the new seating in memory (see seating.ts).
       // Accessibility needs are stored on the person (User).
       const needs = students.map((s) => ({ id: s.id, needsAccessible: s.user.needsAccessible, leftHanded: s.user.leftHanded }));
       const plan = assignSeats(seats, needs, seededRandom(usedSeed));
-
-      // Students keep their existing check-in code; only newly seated students get a new one.
-      const oldCodes = new Map(previous.map((a) => [a.studentId, a.checkinCode]));
-      const needCodes = [...plan.assignments.keys()].filter((id) => !oldCodes.has(id));
-      const freshCodes = uniqueCheckinCodes(needCodes.length, oldCodes.values());
-      needCodes.forEach((id, i) => oldCodes.set(id, freshCodes[i]));
 
       // Replace the old seating with the new one.
       const seatRoom = new Map(seats.map((s) => [s.id, s.roomId]));
@@ -241,7 +231,6 @@ examsRouter.post("/exams/:examId/seating/generate", async (req, res) => {
           studentId,
           seatId,
           roomId: seatRoom.get(seatId)!,
-          checkinCode: oldCodes.get(studentId)!,
         })),
       });
       await tx.exam.update({ where: { id: exam.id }, data: { seatingGeneratedAt: new Date() } });
@@ -379,7 +368,6 @@ examsRouter.patch("/exams/:examId/assignments/:studentId", async (req, res) => {
             studentId: occupant.studentId,
             seatId: current.seatId,
             roomId: current.roomId,
-            checkinCode: occupant.checkinCode,
             manual: true,
           },
         });
@@ -396,17 +384,13 @@ examsRouter.patch("/exams/:examId/assignments/:studentId", async (req, res) => {
           data: { seatId: seat.id, roomId: seat.roomId, manual: true },
         });
       } else {
-        // New seat for an unseated student: give them a fresh code that isn't in use.
-        const taken = (await tx.seatAssignment.findMany({ where: { examId: exam.id }, select: { checkinCode: true } })).map(
-          (a) => a.checkinCode,
-        );
+        // New seat for an unseated student.
         await tx.seatAssignment.create({
           data: {
             examId: exam.id,
             studentId,
             seatId: seat.id,
             roomId: seat.roomId,
-            checkinCode: uniqueCheckinCodes(1, taken)[0],
             manual: true,
           },
         });
@@ -438,8 +422,7 @@ examsRouter.delete("/exams/:examId/assignments/:studentId", async (req, res) => 
 // ---------- Check-in ----------
 
 /**
- * Check a student in (staff only), by the code from their QR code or by
- * studentId. Safe to retry: the database allows one check-in per student per
+ * Check a student in (staff only), by student number or studentId. Safe to retry: the database allows one check-in per student per
  * exam, so a repeated or simultaneous scan returns "already_checked_in"
  * instead of creating a second record.
  *
@@ -458,17 +441,14 @@ examsRouter.post("/exams/:examId/checkins", async (req, res) => {
   });
   if (!examRoom) throw badRequest("That room is not part of this exam");
 
-  // Find the student's seat, by code or by studentId.
+  // Find the student's seat, by student number or by studentId.
   const assignment = await prisma.seatAssignment.findFirst({
-    where: body.code
-      ? { examId: exam.id, checkinCode: normalizeCheckinCode(body.code) }
-      : body.studentNumber
-        ? { examId: exam.id, student: { user: { studentNumber: body.studentNumber } } }
-        : { examId: exam.id, studentId: body.studentId },
+    where: body.studentNumber
+      ? { examId: exam.id, student: { user: { studentNumber: body.studentNumber } } }
+      : { examId: exam.id, studentId: body.studentId },
     include: { student: { include: { user: true } }, seat: { include: { room: true } } },
   });
   if (!assignment) {
-    if (body.code) throw new HttpError(404, "unknown_code", "No student in this exam has that check-in code");
     if (body.studentNumber) throw new HttpError(404, "unknown_student", "No student in this exam has that student number");
     throw conflict("no_seat", "This student has no seat in this exam");
   }

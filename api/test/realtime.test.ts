@@ -17,7 +17,7 @@ describe("live updates over Socket.IO", () => {
   let proctorToken: string;
   let studentToken: string;
   let examId: string;
-  let code: string;
+  let studentId: string;
   let roomId: string;
   const sockets: Socket[] = [];
 
@@ -69,7 +69,7 @@ describe("live updates over Socket.IO", () => {
       .send({ title: "Final", startsAt: "2026-12-10T09:00:00Z", durationMinutes: 60, roomIds: [roomId] });
     examId = exam.body.exam.id;
     await http().post(`/exams/${examId}/seating/generate`).set(auth(prof.token)).send({});
-    code = (await prisma.seatAssignment.findFirstOrThrow({ where: { examId } })).checkinCode;
+    studentId = (await prisma.seatAssignment.findFirstOrThrow({ where: { examId } })).studentId;
   });
 
   afterAll(async () => {
@@ -94,7 +94,7 @@ describe("live updates over Socket.IO", () => {
     expect(await join(watcher, examId)).toEqual({ ok: true });
     const event = new Promise<Record<string, unknown>>((resolve) => watcher.on("checkin:created", resolve));
 
-    const res = await request(server).post(`/exams/${examId}/checkins`).set(auth(proctorToken)).send({ code, roomId });
+    const res = await request(server).post(`/exams/${examId}/checkins`).set(auth(proctorToken)).send({ studentId, roomId });
     expect(res.status).toBe(201);
     expect(await event).toMatchObject({ examId, roomId, seatLabel: res.body.seat.label });
   });

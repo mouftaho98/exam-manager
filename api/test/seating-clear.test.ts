@@ -33,9 +33,9 @@ describe("clear seating", () => {
   });
 
   it("refuses once students have checked in, unless told to discard the check-ins", async () => {
-    const mine = await api().get("/me/exams").set(auth(student.token));
+    const seat = await prisma.seatAssignment.findFirstOrThrow({ where: { examId } });
     const checkin = await api().post(`/exams/${examId}/checkins`).set(auth(proctor.token))
-      .send({ code: mine.body.exams[0].checkinCode, roomId: mine.body.exams[0].room.id });
+      .send({ studentId: seat.studentId, roomId: seat.roomId });
     expect(checkin.status).toBe(201);
 
     const refused = await api().delete(`/exams/${examId}/seating`).set(auth(instructor.token));

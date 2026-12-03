@@ -14,7 +14,6 @@ describe("check-in and attendance", () => {
   let examId: string;
   let roomAId: string;
   let roomBId: string;
-  let anaCode: string;
   let anaRoomId: string;
 
   beforeAll(async () => {
@@ -23,7 +22,6 @@ describe("check-in and attendance", () => {
     ({ instructor, proctor, student, offeringId, anaMemberId } = await seedCourse());
     ({ examId, roomAId, roomBId } = await seedExam(instructor.token, offeringId));
     const mine = await api().get("/me/exams").set(auth(student.token));
-    anaCode = mine.body.exams[0].checkinCode;
     anaRoomId = mine.body.exams[0].room.id;
   });
   afterAll(async () => {
@@ -31,35 +29,30 @@ describe("check-in and attendance", () => {
   });
 
   it("only staff can check students in", async () => {
-    const res = await api().post(`/exams/${examId}/checkins`).set(auth(student.token)).send({ code: anaCode, roomId: anaRoomId });
+    const res = await api().post(`/exams/${examId}/checkins`).set(auth(student.token)).send({ studentId: anaMemberId, roomId: anaRoomId });
     expect(res.status).toBe(403);
   });
 
   it("sends a student in the wrong room to the right one", async () => {
     const wrongRoom = anaRoomId === roomAId ? roomBId : roomAId;
-    const res = await api().post(`/exams/${examId}/checkins`).set(auth(proctor.token)).send({ code: anaCode, roomId: wrongRoom });
+    const res = await api().post(`/exams/${examId}/checkins`).set(auth(proctor.token)).send({ studentId: anaMemberId, roomId: wrongRoom });
     expect(res.status).toBe(409);
     expect(res.body.error.code).toBe("wrong_room");
     expect(res.body.error.details.room.id).toBe(anaRoomId);
     expect(await prisma.checkIn.count({ where: { examId } })).toBe(0);
   });
 
-  it("rejects unknown codes and rooms that aren't in the exam", async () => {
-    const unknown = await api().post(`/exams/${examId}/checkins`).set(auth(proctor.token)).send({ code: "ZZZZZZ", roomId: anaRoomId });
-    expect(unknown.status).toBe(404);
-    expect(unknown.body.error.code).toBe("unknown_code");
-    const badRoom = await api().post(`/exams/${examId}/checkins`).set(auth(proctor.token)).send({ code: anaCode, roomId: "nope" });
+  it("rejects rooms that aren't in the exam", async () => {
+    const badRoom = await api().post(`/exams/${examId}/checkins`).set(auth(proctor.token)).send({ studentId: anaMemberId, roomId: "nope" });
     expect(badRoom.status).toBe(400);
   });
 
   it("checks a student in once, and a retry returns the same check-in", async () => {
-    // Codes are case-insensitive and ignore spaces / dashes.
-    const typed = `${anaCode.slice(0, 3)}-${anaCode.slice(3)}`.toLowerCase();
-    const first = await api().post(`/exams/${examId}/checkins`).set(auth(proctor.token)).send({ code: typed, roomId: anaRoomId });
+    const first = await api().post(`/exams/${examId}/checkins`).set(auth(proctor.token)).send({ studentId: anaMemberId, roomId: anaRoomId });
     expect(first.status).toBe(201);
     expect(first.body.status).toBe("checked_in");
 
-    const retry = await api().post(`/exams/${examId}/checkins`).set(auth(proctor.token)).send({ code: anaCode, roomId: anaRoomId });
+    const retry = await api().post(`/exams/${examId}/checkins`).set(auth(proctor.token)).send({ studentId: anaMemberId, roomId: anaRoomId });
     expect(retry.status).toBe(200);
     expect(retry.body.status).toBe("already_checked_in");
     expect(retry.body.checkedInAt).toBe(first.body.checkedInAt);
@@ -73,7 +66,7 @@ describe("check-in and attendance", () => {
     const bo = await prisma.seatAssignment.findFirstOrThrow({ where: { examId, student: { user: { email: "bo@mail.com" } } } });
     const results = await Promise.all(
       Array.from({ length: 50 }, () =>
-        api().post(`/exams/${examId}/checkins`).set(auth(proctor.token)).send({ code: bo.checkinCode, roomId: bo.roomId }),
+        api().post(`/exams/${examId}/checkins`).set(auth(proctor.token)).send({ studentId: bo.studentId, roomId: bo.roomId }),
       ),
     );
     const statuses = results.map((r) => r.body.status);
@@ -82,7 +75,7 @@ describe("check-in and attendance", () => {
     expect(await prisma.checkIn.count({ where: { examId, studentId: bo.studentId } })).toBe(1);
   });
 
-  it("can check a student in by name when they lost their code", async () => {
+  it("can check a student in by picking them from the list", async () => {
     const cy = await prisma.seatAssignment.findFirstOrThrow({ where: { examId, student: { user: { email: "cy@mail.com" } } } });
     const res = await api().post(`/exams/${examId}/checkins`).set(auth(proctor.token)).send({ studentId: cy.studentId, roomId: cy.roomId });
     expect(res.status).toBe(201);
