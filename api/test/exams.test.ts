@@ -182,4 +182,77 @@ describe("rooms, exams and seating", () => {
     const after = await allSeats();
     expect(new Set(after.filter((s) => s.student).map((s) => s.student!.studentId)).size).toBe(seated.length);
   });
+
+  // The exam created above runs 2026-12-01 14:00-16:00 in rooms A and B.
+
+  it("marks rooms busy only while the exam is actually running", async () => {
+    const help = async (body: Record<string, unknown>, token = instructor.token) =>
+      api().get("/rooms").query(body).set(auth(token));
+
+    const during = await help({ startsAt: "2026-12-01T15:00:00Z", durationMinutes: 30 });
+    expect(during.status).toBe(200);
+    const busy = Object.fromEntries(during.body.rooms.map((r: { id: string; busy: boolean }) => [r.id, r.busy]));
+    expect(busy[roomA.id]).toBe(true);
+    expect(busy[roomB.id]).toBe(true);
+
+    // Windows are half-open: an exam may start exactly when another ends.
+    const after = await help({ startsAt: "2026-12-01T16:00:00Z", durationMinutes: 30 });
+    expect(after.body.rooms.every((r: { busy: boolean }) => !r.busy)).toBe(true);
+    const before = await help({ startsAt: "2026-12-01T13:30:00Z", durationMinutes: 30 });
+    expect(before.body.rooms.every((r: { busy: boolean }) => !r.busy)).toBe(true);
+
+    // Editing this exam shouldn't make its own rooms look busy.
+    const own = await help({ startsAt: "2026-12-01T15:00:00Z", durationMinutes: 30, excludeExamId: examId });
+    expect(own.body.rooms.every((r: { busy: boolean }) => !r.busy)).toBe(true);
+
+    // Availability is extra information for staff, not something students need.
+    expect((await help({ startsAt: "2026-12-01T15:00:00Z", durationMinutes: 30 }, student.token)).status).toBe(403);
+  });
+
+  it("refuses to create an exam that double-books a room", async () => {
+    const clash = await api()
+      .post(`/offerings/${offeringId}/exams`)
+      .set(auth(instructor.token))
+      .send({ title: "Clash", startsAt: "2026-12-01T15:00:00Z", durationMinutes: 60, roomIds: [roomA.id] });
+    expect(clash.status).toBe(409);
+    expect(clash.body.error.code).toBe("room_double_booked");
+    expect(clash.body.error.details.conflicts[0].title).toBe("Midterm");
+
+    // Starting exactly when the first exam ends is fine.
+    const edge = await api()
+      .post(`/offerings/${offeringId}/exams`)
+      .set(auth(instructor.token))
+      .send({ title: "Right after", startsAt: "2026-12-01T16:00:00Z", durationMinutes: 60, roomIds: [roomA.id] });
+    expect(edge.status).toBe(201);
+  });
+
+  it("refuses to move an exam onto a room that is already booked", async () => {
+    const titleOnly = await api().patch(`/exams/${examId}`).set(auth(instructor.token)).send({ title: "Midterm (renamed)" });
+    expect(titleOnly.status).toBe(200);
+
+    // 16:30 overlaps "Right after", which runs 16:00-17:00 in room A.
+    const moved = await api()
+      .patch(`/exams/${examId}`)
+      .set(auth(instructor.token))
+      .send({ startsAt: "2026-12-01T16:30:00Z", durationMinutes: 60 });
+    expect(moved.status).toBe(409);
+    expect(moved.body.error.code).toBe("room_double_booked");
+  });
+
+  it("refuses to add a room that another exam is using at that time", async () => {
+    const roomC = await api().post("/rooms").set(auth(instructor.token)).send({ name: "BA 1170", rows: [{ seats: 2 }] });
+    expect(roomC.status).toBe(201);
+    const other = await api()
+      .post(`/offerings/${offeringId}/exams`)
+      .set(auth(instructor.token))
+      .send({ title: "Overlap", startsAt: "2026-12-01T14:30:00Z", durationMinutes: 30, roomIds: [roomC.body.room.id] });
+    expect(other.status).toBe(201);
+
+    const add = await api()
+      .put(`/exams/${examId}/rooms`)
+      .set(auth(instructor.token))
+      .send({ roomIds: [roomA.id, roomB.id, roomC.body.room.id] });
+    expect(add.status).toBe(409);
+    expect(add.body.error.code).toBe("room_double_booked");
+  });
 });

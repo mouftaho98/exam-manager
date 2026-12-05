@@ -35,7 +35,7 @@ export type Member = {
 
 export type Seat = { id: string; row: number; col: number; label: string; accessible: boolean; leftHanded: boolean; broken: boolean }
 export type SeatRow<S = Seat> = { row: number; seats: S[] }
-export type RoomSummary = { id: string; name: string; building: string | null; capacity: number }
+export type RoomSummary = { id: string; name: string; building: string | null; capacity: number; busy?: boolean }
 export type Room = RoomSummary & { createdById: string | null; rows: SeatRow[] }
 
 export type Exam = {

@@ -25,6 +25,44 @@ test("instructor creates an exam with a date, duration and two rooms", async ({ 
   await expect(row).toContainText("No seating yet");
 });
 
+test("rooms only appear once the exam has a title, start and duration", async ({ page }) => {
+  const { prof, offering } = await seedOffering();
+  await openAs(page, prof, `/offerings/${offering.id}`);
+  const rooms = page.getByRole("textbox", { name: "Rooms" });
+  await expect(rooms).toHaveCount(0);
+  await page.getByLabel("Exam title").fill(`Hidden ${uid()}`);
+  await expect(rooms).toHaveCount(0);
+  await page.getByLabel("Starts at").fill("2026-12-11T09:30");
+  await expect(rooms).toHaveCount(0);
+  await page.getByLabel("Duration (minutes)").fill("90");
+  await expect(rooms).toBeVisible();
+});
+
+test("a room booked for another exam at the same time is greyed out", async ({ page }) => {
+  const { prof, offering } = await seedOffering();
+  const booked = await createRoom(prof, [2]);
+  const free = await createRoom(prof, [2]);
+  await call(prof, "post", `/offerings/${offering.id}/exams`, {
+    title: `Already booked ${uid()}`,
+    startsAt: new Date("2026-12-12T09:30").toISOString(),
+    durationMinutes: 90,
+    roomIds: [booked.id],
+  });
+
+  await openAs(page, prof, `/offerings/${offering.id}`);
+  await page.getByLabel("Exam title").fill(`Second exam ${uid()}`);
+  await page.getByLabel("Starts at").fill("2026-12-12T09:30");
+  await page.getByLabel("Duration (minutes)").fill("90");
+
+  await page.getByRole("textbox", { name: "Rooms" }).click();
+  const busy = page.getByRole("option", { name: new RegExp(`${booked.name}.*already booked`) });
+  await expect(busy).toBeVisible();
+  await expect(busy).toHaveAttribute("data-combobox-disabled", "true");
+  const available = page.getByRole("option", { name: new RegExp(free.name) });
+  await expect(available).toBeVisible();
+  await expect(available).not.toHaveAttribute("data-combobox-disabled", "true");
+});
+
 test("instructor generates seating and sees everyone seated", async ({ page }) => {
   const { prof, exam, students } = await seedExam({ students: 4, seat: false });
   await openAs(page, prof, `/exams/${exam.id}/setup`);
