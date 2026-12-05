@@ -1,6 +1,6 @@
 # AI Interaction Record
 
-This file backs up the "AI Assistance & Verification" section of [README.md](README.md). It documents two AI interactions that influenced the project’s development: configuring public HTTPS and implementing student ID card scanning. Each entry includes the original prompt, a summary of the AI’s response, and how our team evaluated, adapted, and verified its recommendations. Relevant implementation files, tests, and commits are referenced throughout.
+This file backs up the "AI Assistance & Verification" section of [README.md](README.md). It documents three AI interactions that influenced the project’s development: configuring public HTTPS, implementing student ID card scanning and the seating algorithm. Each entry includes the original prompt, a summary of the AI’s response, and how our team evaluated, adapted, and verified its recommendations. Relevant implementation files, tests, and commits are referenced throughout.
 
 ---
 
@@ -53,3 +53,26 @@ The AI recommended `html5-qrcode`, with a small React component that creates an 
 
 
 ---
+
+## Session 3: Designing the exam seating algorithm
+
+### Prompt
+
+```
+Write a seat assignment function for exam rooms. Input: a list of seats (row, col,
+accessible, left-handed, broken) and a list of students (needs accessible seat,
+left-handed). Rules: never use broken seats, accessible students must get accessible
+seats, left-handed students get left-handed seats, and everyone else should be spread
+out so students are not sitting next to each other when the room has space. It must be
+a pure function so we can unit test it, and the result must be reproducible.
+```
+
+### AI Response
+
+The AI proposed a pure function `assignSeats(seats, students)`. It filtered out broken seats, grouped students by need (accessible first, then left-handed, then everyone else), shuffled each group, and assigned seats one by one. For spacing, it suggested skipping every second seat in a row. For special students with no matching seat left, it threw an error.
+
+### What Your Team Did With It
+
+- **Useful:** The structure was a good starting point: a pure function with no database access, priority groups, and shuffling. We kept all three and added a seeded random generator (`seededRandom`) to ensure reproducibility, allowing the same inputs and seed to produce the same seating arrangement ([`api/src/seating.ts`](api/src/seating.ts)).
+- **Incorrect / incomplete:** (1) Skipping every second seat in a row only spaces students sideways, not front to back, and does not handle irregular room layouts effectively. We replaced it with a scoring mechanism based on the number of occupied neighbouring seats (left, right, front, behind), followed by a checkerboard preference. This prioritizes non-adjacent seating when sufficient seats are available and minimizes adjacent placements as rooms fill up. (2) Throwing an error when accessible or left-handed seats ran out would prevent instructors from generating a seating arrangement. Instead, we implemented a fallback that assigns the best available ordinary seat and generates a warning for the instructor to review and resolve. Special seats are also reserved for students who need them while ordinary seats remain available.
+- **Verification:** We wrote automated tests covering cases the AI's initial solution did not handle ([`api/test/seating.test.ts`](api/test/seating.test.ts)), including no adjacent pairs in a half-full room, irregular room layouts, fully occupied rooms, broken seats, unavailable special seats, fallback warnings, multiple rooms, and reproducibility using the same seed. We also tested scalability with 600 students across three large rooms. Reviewing the implementation through a pull request led to further improvements ("api: address review on seating").
