@@ -28,13 +28,14 @@ test("instructor creates an exam with a date, duration and two rooms", async ({ 
 test("rooms only appear once the exam has a title, start and duration", async ({ page }) => {
   const { prof, offering } = await seedOffering();
   await openAs(page, prof, `/offerings/${offering.id}`);
-  await expect(page.getByLabel("Rooms")).toHaveCount(0);
+  const rooms = page.getByRole("textbox", { name: "Rooms" });
+  await expect(rooms).toHaveCount(0);
   await page.getByLabel("Exam title").fill(`Hidden ${uid()}`);
-  await expect(page.getByLabel("Rooms")).toHaveCount(0);
+  await expect(rooms).toHaveCount(0);
   await page.getByLabel("Starts at").fill("2026-12-11T09:30");
-  await expect(page.getByLabel("Rooms")).toHaveCount(0);
+  await expect(rooms).toHaveCount(0);
   await page.getByLabel("Duration (minutes)").fill("90");
-  await expect(page.getByLabel("Rooms")).toBeVisible();
+  await expect(rooms).toBeVisible();
 });
 
 test("a room booked for another exam at the same time is greyed out", async ({ page }) => {
@@ -53,7 +54,7 @@ test("a room booked for another exam at the same time is greyed out", async ({ p
   await page.getByLabel("Starts at").fill("2026-12-12T09:30");
   await page.getByLabel("Duration (minutes)").fill("90");
 
-  await page.getByLabel("Rooms").click();
+  await page.getByRole("textbox", { name: "Rooms" }).click();
   const busy = page.getByRole("option", { name: new RegExp(`${booked.name}.*already booked`) });
   await expect(busy).toBeVisible();
   await expect(busy).toHaveAttribute("data-combobox-disabled", "true");
