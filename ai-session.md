@@ -1,6 +1,6 @@
 # AI Interaction Record
 
-This file backs up the "AI Assistance & Verification" section of [README.md](README.md). It documents three AI interactions that influenced the project’s development: configuring public HTTPS, implementing student ID card scanning and the seating algorithm. Each entry includes the original prompt, a summary of the AI’s response, and how our team evaluated, adapted, and verified its recommendations. Relevant implementation files, tests, and commits are referenced throughout.
+This file backs up the "AI Assistance & Verification" section of [README.md](README.md). It documents three AI interactions that influenced the project’s development: configuring public HTTPS, implementing student ID card scanning and desiging the exam seating algorithm. Each entry includes the original prompt, a summary of the AI’s response, and how our team evaluated, adapted, and verified its recommendations. Relevant implementation files, tests, and commits are referenced throughout.
 
 ---
 
@@ -25,7 +25,7 @@ It recommended using cert-manager with Let's Encrypt HTTP-01 challenges and an N
 ### What Your Team Did With It
 
 - **Useful:** We kept the AI's recommendation to use cert-manager, Let's Encrypt, HTTP-01 challenges, and a single public entry point with both DuckDNS domains pointing to the same IP. We also followed its suggestion to test with Let's Encrypt staging before production. [`issuers.yaml`](k8s/gateway/issuers.yaml) defines both staging and production issuers, and [`gateway.yaml`](k8s/gateway/gateway.yaml) documents how to switch between them.
-- **Incorrect / Incomplete:** The AI suggested ingress-nginx, but we found that the project had been retired in March 2026. Instead, we used DigitalOcean Kubernetes' managed Cilium Gateway API implementation, replacing the proposed Ingress with Gateway and HTTPRoute resources ([`gateway.yaml`](k8s/gateway/gateway.yaml), [`routes.yaml`](k8s/gateway/routes.yaml)). This let us replace the two existing public load balancers with a single Gateway load balancer, reducing infrastructure costs ([`docs/domain.md`](docs/domain.md#https)).
+- **Incorrect / incomplete:** The AI suggested ingress-nginx, but we found that the project had been retired in March 2026. Instead, we used DigitalOcean Kubernetes' managed Cilium Gateway API implementation, replacing the proposed Ingress with Gateway and HTTPRoute resources ([`gateway.yaml`](k8s/gateway/gateway.yaml), [`routes.yaml`](k8s/gateway/routes.yaml)). This let us replace the two existing public load balancers with a single Gateway load balancer, reducing infrastructure costs ([`docs/domain.md`](docs/domain.md#https)).
 - **Verification:** We applied the certificate issuers first and confirmed successful certificate issuance before enabling the HTTP-to-HTTPS redirect ([`redirect.yaml`](k8s/gateway/redirect.yaml)). We chose this order to avoid interfering with the HTTP-01 challenges. We then verified that Socket.IO still worked through the Gateway by checking live attendance updates on the deployed `https://` site. Our API real-time tests ([`api/test/realtime.test.ts`](api/test/realtime.test.ts)) cover the Socket.IO logic, but they run against a local HTTP server, so they could not confirm the Gateway. The implementation was recorded in commit `2c807f1`.
 
 ---
