@@ -2,7 +2,7 @@
  * One offering (a course in a term). Everyone sees its exams. Staff see who's
  * in it; instructors also invite people, upload the roster and create exams.
  */
-import { memo, useCallback, useMemo, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import {
   ActionIcon, Alert, Anchor, Badge, Button, Card, Center, Checkbox, Code, Group, MultiSelect, NumberInput, Select, Stack, Table, Tabs, Text, TextInput, Textarea, Title, Tooltip,
@@ -10,8 +10,9 @@ import {
 import { CheckIcon, LinkIcon, TrashIcon } from '../components/icons'
 import Layout from '../components/Layout'
 import { api, errorMessage } from '../lib/api'
-import { formatWhen, roleLabel, toLocalInput } from '../lib/format'
+import { formatWhen, roleLabel } from '../lib/format'
 import { useLoad } from '../lib/hooks'
+import { roomAvailabilityQuery, roomOption } from '../lib/rooms'
 import { useUrlState } from '../lib/useUrlState'
 import type { Exam, Member, Offering, Role, RoomSummary } from '../lib/types'
 
@@ -60,11 +61,26 @@ export default function OfferingPage() {
 
 function ExamsTab({ offeringId, canCreate }: { offeringId: string; canCreate: boolean }) {
   const exams = useLoad(() => api.get<{ exams: Exam[] }>(`/offerings/${offeringId}/exams`), [offeringId])
-  const rooms = useLoad(() => (canCreate ? api.get<{ rooms: RoomSummary[] }>('/rooms') : Promise.resolve({ rooms: [] })), [canCreate])
-  const tomorrow = new Date(Date.now() + 24 * 3600 * 1000)
-  tomorrow.setHours(9, 0, 0, 0)
-  const [form, setForm] = useState({ title: '', startsAt: toLocalInput(tomorrow), durationMinutes: 120, roomIds: [] as string[] })
+  const [form, setForm] = useState({ title: '', startsAt: '', durationMinutes: '' as number | '', roomIds: [] as string[] })
   const [error, setError] = useState('')
+
+  // Only check availability and show rooms once the exam details are ready.
+  const availability = roomAvailabilityQuery(form.startsAt, form.durationMinutes)
+  const showRooms = form.title.trim().length > 0 && availability !== null
+  const rooms = useLoad(
+    () => (canCreate && showRooms && availability ? api.get<{ rooms: RoomSummary[] }>(`/rooms?${availability}`) : Promise.resolve({ rooms: [] })),
+    [canCreate, showRooms, availability],
+  )
+
+  // If a room gets booked while it's selected, remove it before the user can submit.
+  useEffect(() => {
+    const busy = new Set((rooms.data?.rooms ?? []).filter((r) => r.busy).map((r) => r.id))
+    if (busy.size === 0) return
+    setForm((f) => {
+      const roomIds = f.roomIds.filter((id) => !busy.has(id))
+      return roomIds.length === f.roomIds.length ? f : { ...f, roomIds }
+    })
+  }, [rooms.data])
 
   const create = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -73,7 +89,10 @@ function ExamsTab({ offeringId, canCreate }: { offeringId: string; canCreate: bo
       await api.post(`/offerings/${offeringId}/exams`, { ...form, startsAt: new Date(form.startsAt).toISOString() })
       setForm((f) => ({ ...f, title: '', roomIds: [] }))
       exams.reload()
-    } catch (err) { setError(errorMessage(err)) }
+    } catch (err) {
+      setError(errorMessage(err))
+      rooms.reload()
+    }
   }
 
   return (
@@ -102,14 +121,19 @@ function ExamsTab({ offeringId, canCreate }: { offeringId: string; canCreate: bo
               <TextInput label="Exam title" placeholder="Midterm" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} required />
               <Group grow>
                 <TextInput label="Starts at" type="datetime-local" value={form.startsAt} onChange={(e) => setForm({ ...form, startsAt: e.target.value })} required />
-                <NumberInput label="Duration (minutes)" value={form.durationMinutes} min={1} max={1440} onChange={(v) => setForm({ ...form, durationMinutes: Number(v) })} />
+                <NumberInput label="Duration (minutes)" value={form.durationMinutes} min={1} max={1440} required onChange={(v) => setForm({ ...form, durationMinutes: v === '' ? '' : Number(v) })} />
               </Group>
-              <MultiSelect
-                label="Rooms" placeholder="Pick one or more rooms" searchable
-                data={(rooms.data?.rooms ?? []).map((r) => ({ value: r.id, label: `${r.name}${r.building ? ` (${r.building})` : ''} · ${r.capacity} seats` }))}
-                value={form.roomIds} onChange={(roomIds) => setForm({ ...form, roomIds })}
-              />
-              <Text size="xs" c="dimmed">No room yet? <Anchor component={Link} to="/rooms" size="xs">Draw one</Anchor>. You can also add rooms later.</Text>
+              {showRooms && (
+                <>
+                  <MultiSelect
+                    label="Rooms" placeholder={rooms.loading ? 'Checking room availability…' : 'Pick one or more rooms'} searchable
+                    disabled={rooms.loading}
+                    data={(rooms.data?.rooms ?? []).map(roomOption)}
+                    value={form.roomIds} onChange={(roomIds) => setForm({ ...form, roomIds })}
+                  />
+                  <Text size="xs" c="dimmed">Rooms already booked at this time are greyed out. No room yet? <Anchor component={Link} to="/rooms" size="xs">Draw one</Anchor>. You can also add rooms later.</Text>
+                </>
+              )}
               <Button type="submit">Create exam</Button>
             </Stack>
           </form>

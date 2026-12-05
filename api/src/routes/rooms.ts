@@ -12,6 +12,7 @@ import { currentUser } from "../auth.js";
 import { STAFF, requireTeachingStaff } from "../access.js";
 import { badRequest, conflict, forbidden, notFound } from "../errors.js";
 import { seatDto, seatRows } from "../serializers.js";
+import { findRoomConflicts } from "../examSchedule.js";
 
 export const roomsRouter = Router();
 
@@ -50,6 +51,13 @@ const seatPatch = z.object({
   accessible: z.boolean().optional(),
   leftHanded: z.boolean().optional(),
   broken: z.boolean().optional(),
+});
+
+// Optional room-availability check for an exam time window.
+const availabilityQuery = z.object({
+  startsAt: z.coerce.date(),
+  durationMinutes: z.coerce.number().int().min(1).max(24 * 60),
+  excludeExamId: z.string().min(1).optional(),
 });
 
 /** Row labels A..Z, then AA, AB, ... */
@@ -135,17 +143,42 @@ roomsRouter.post("/", async (req, res) => {
   res.status(201).json({ room: roomDto(room, room.seats) });
 });
 
-/** List rooms, optionally searching name or building with ?q=. */
+/**
+ * List rooms, optionally searching name or building with ?q=.
+ *
+ * Pass ?startsAt=&durationMinutes= (and optionally ?excludeExamId=) to also
+ * mark rooms that are busy for an exam in that window. Availability is for
+ * staff only.
+ */
 roomsRouter.get("/", async (req, res) => {
   const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
+  const wantsAvailability = req.query.startsAt !== undefined || req.query.durationMinutes !== undefined;
+  const availability = wantsAvailability ? availabilityQuery.parse(req.query) : null;
+  if (availability) await requireTeachingStaff(currentUser(req).id);
+
   const rooms = await prisma.room.findMany({
     where: q ? { OR: [{ name: { contains: q, mode: "insensitive" } }, { building: { contains: q, mode: "insensitive" } }] } : {},
     orderBy: [{ building: "asc" }, { name: "asc" }],
     // Count usable seats in the database instead of loading every seat.
     include: { _count: { select: { seats: { where: { broken: false } } } } },
   });
+
+  const busy = availability
+    ? new Set(
+        (await findRoomConflicts(prisma, { ...availability, roomIds: rooms.map((r) => r.id) })).flatMap(
+          (c) => c.roomIds,
+        ),
+      )
+    : null;
+
   res.json({
-    rooms: rooms.map((r) => ({ id: r.id, name: r.name, building: r.building, capacity: r._count.seats })),
+    rooms: rooms.map((r) => ({
+      id: r.id,
+      name: r.name,
+      building: r.building,
+      capacity: r._count.seats,
+      ...(busy ? { busy: busy.has(r.id) } : {}),
+    })),
   });
 });
 

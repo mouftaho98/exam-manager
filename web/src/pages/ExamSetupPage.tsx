@@ -9,6 +9,7 @@ import Layout from '../components/Layout'
 import { api, errorMessage } from '../lib/api'
 import { toLocalInput } from '../lib/format'
 import { useLoad } from '../lib/hooks'
+import { roomAvailabilityQuery, roomOption } from '../lib/rooms'
 import type { Exam, Role, RoomSummary, StudentSummary } from '../lib/types'
 
 type Detail = { exam: Exam; myRole: Role; counts?: { students: number; assigned: number; checkedIn: number } }
@@ -74,10 +75,23 @@ function DetailsCard({ exam, onSaved }: { exam: Exam; onSaved: () => void }) {
 
 /** Rooms, generating seating, and clearing it to start over. */
 function SeatingSetupCard({ exam, counts, onChange }: { exam: Exam; counts: { students: number; assigned: number; checkedIn: number }; onChange: () => void }) {
-  const rooms = useLoad(() => api.get<{ rooms: RoomSummary[] }>('/rooms'))
+  const availability = roomAvailabilityQuery(exam.startsAt, exam.durationMinutes, exam.id)
+  const rooms = useLoad(
+    () => (availability ? api.get<{ rooms: RoomSummary[] }>(`/rooms?${availability}`) : Promise.resolve({ rooms: [] })),
+    [availability],
+  )
   const [roomIds, setRoomIds] = useState(exam.rooms.map((r) => r.id))
   // Pick up room changes from elsewhere (e.g. after saving).
   useEffect(() => { setRoomIds(exam.rooms.map((r) => r.id)) }, [exam.rooms])
+  // Don't leave a room selected if it becomes busy at this exam's time.
+  useEffect(() => {
+    const busy = new Set((rooms.data?.rooms ?? []).filter((r) => r.busy).map((r) => r.id))
+    if (busy.size === 0) return
+    setRoomIds((ids) => {
+      const next = ids.filter((id) => !busy.has(id))
+      return next.length === ids.length ? ids : next
+    })
+  }, [rooms.data])
   const [error, setError] = useState('')
   const [result, setResult] = useState<{ assigned: number; unassigned: StudentSummary[]; warnings: string[] } | null>(null)
   const [cleared, setCleared] = useState('')
@@ -88,7 +102,13 @@ function SeatingSetupCard({ exam, counts, onChange }: { exam: Exam; counts: { st
 
   const saveRooms = async () => {
     setError(''); setCleared('')
-    try { await api.put(`/exams/${exam.id}/rooms`, { roomIds }); onChange() } catch (e) { setError(errorMessage(e)) }
+    try {
+      await api.put(`/exams/${exam.id}/rooms`, { roomIds })
+      onChange()
+    } catch (e) {
+      setError(errorMessage(e))
+      rooms.reload()
+    }
   }
   const generate = async () => {
     if (exam.seatingGeneratedAt && !window.confirm('Reshuffle everyone? Seats will change.')) return
@@ -126,7 +146,9 @@ function SeatingSetupCard({ exam, counts, onChange }: { exam: Exam; counts: { st
         <Group align="flex-end" wrap="wrap">
           <MultiSelect
             label="Rooms" searchable style={{ flexGrow: 1, minWidth: 240 }}
-            data={(rooms.data?.rooms ?? []).map((r) => ({ value: r.id, label: `${r.name} · ${r.capacity} seats` }))}
+            placeholder={rooms.loading ? 'Checking room availability…' : 'Pick one or more rooms'}
+            disabled={rooms.loading}
+            data={(rooms.data?.rooms ?? []).map(roomOption)}
             value={roomIds} onChange={setRoomIds}
           />
           <Button variant="light" onClick={saveRooms} disabled={!changed}>Save rooms</Button>

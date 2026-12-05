@@ -84,6 +84,8 @@ Before running, install `api/` and `web/` (`npm ci` in each, plus `npx prisma ge
 
 ### Exams and seating (`exams.spec.ts`)
 - [x] Create an exam with date, duration and two rooms
+- [x] Rooms only appear after the title, start and duration are filled in
+- [x] A room already booked for another exam at the same time is greyed out
 - [x] Generate seating; everyone appears on the map
 - [x] Regenerate (asks first)
 - [x] Students who don't fit are listed and can be seated by hand

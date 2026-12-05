@@ -124,7 +124,7 @@ All routes except `/auth/*`, `GET /invites/:token`, `/health` and `/ready` need 
 | Method | Path | Who | Body / notes |
 |---|---|---|---|
 | POST | `/rooms` | instructors and proctors | `{ name, building?, rows: [{ label?, seats: 12 }]` or `seats: [{ col, label?, accessible?, leftHanded?, broken? }] }`. Seat labels default to row letter + (col+1), e.g. `C7` |
-| GET | `/rooms?q=` | signed in | list with capacity |
+| GET | `/rooms?q=` | signed in | list with capacity. Add `&startsAt=<ISO>&durationMinutes=<n>` (staff only) to get `busy: true` for rooms booked for an overlapping exam; `&excludeExamId=` ignores that exam |
 | GET | `/rooms/:id` | signed in | layout as `rows[].seats[]` |
 | PUT | `/rooms/:id` | room creator or exam staff | replace the layout; refused while students are seated there |
 | PATCH | `/rooms/:id/seats/:seatId` | room creator or exam staff | `{ accessible?, leftHanded?, broken? }` |
@@ -132,11 +132,11 @@ All routes except `/auth/*`, `GET /invites/:token`, `/health` and `/ready` need 
 ### Exams and seating
 | Method | Path | Who | Body / notes |
 |---|---|---|---|
-| POST | `/offerings/:id/exams` | instructor | `{ title, startsAt (ISO), durationMinutes, roomIds? }` |
+| POST | `/offerings/:id/exams` | instructor | `{ title, startsAt (ISO), durationMinutes, roomIds? }`; 409 `room_double_booked` if a room is already used at that time |
 | GET | `/offerings/:id/exams` | member | |
 | GET | `/exams/:id` | member | staff get counts; students get `mySeat` (seat and room map) |
-| PATCH / DELETE | `/exams/:id` | instructor | |
-| PUT | `/exams/:id/rooms` | instructor | `{ roomIds }` |
+| PATCH / DELETE | `/exams/:id` | instructor | changing the time or duration is checked for room conflicts |
+| PUT | `/exams/:id/rooms` | instructor | `{ roomIds }`; 409 `room_double_booked` on overlap, `room_in_use` if a removed room has seated students |
 | POST | `/exams/:id/seating/generate` | instructor | `{ seed? }` → `{ assigned, unassigned[], warnings[], seed }`. Refused once check-in starts |
 | GET | `/exams/:id/seating` | staff | every seat with its student and `checkedInAt`, plus unseated students |
 | PATCH | `/exams/:id/assignments/:studentId` | instructor or proctor | `{ seatId, swap? }`; 409 `seat_taken` unless `swap: true` |

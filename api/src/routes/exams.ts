@@ -17,6 +17,7 @@ import { badRequest, conflict, HttpError, notFound } from "../errors.js";
 import { assignSeats, seededRandom } from "../seating.js";
 import { publish } from "../realtime.js";
 import { personName, seatDto, seatRows } from "../serializers.js";
+import { assertRoomsAvailable } from "../examSchedule.js";
 
 export const examsRouter = Router();
 // Mounted at "/", so require sign-in only on this router's own paths.
@@ -63,9 +64,9 @@ const studentSummary = (m: Student) => ({
 });
 
 /** Throw 400 unless every room id exists. Returns the ids with duplicates removed. */
-async function assertRoomsExist(roomIds: string[]) {
+async function assertRoomsExist(tx: Tx, roomIds: string[]) {
   const unique = [...new Set(roomIds)];
-  const found = await prisma.room.count({ where: { id: { in: unique } } });
+  const found = await tx.room.count({ where: { id: { in: unique } } });
   if (found !== unique.length) throw badRequest("One or more rooms do not exist");
   return unique;
 }
@@ -82,10 +83,19 @@ examsRouter.post("/offerings/:offeringId/exams", async (req, res) => {
   const offeringId = req.params.offeringId;
   await requireOfferingRole(currentUser(req).id, offeringId, INSTRUCTOR_ONLY);
   const { roomIds, ...body } = examBody.parse(req.body);
-  const rooms = roomIds ? await assertRoomsExist(roomIds) : [];
-  const exam = await prisma.exam.create({
-    data: { ...body, offeringId, rooms: { create: rooms.map((roomId) => ({ roomId })) } },
-    include: { rooms: { include: { room: true } } },
+  // Serializable: two instructors creating overlapping exams at once can't
+  // both see the room as free and then both save.
+  const exam = await serializable(async (tx) => {
+    const rooms = roomIds ? await assertRoomsExist(tx, roomIds) : [];
+    await assertRoomsAvailable(tx, {
+      roomIds: rooms,
+      startsAt: body.startsAt,
+      durationMinutes: body.durationMinutes,
+    });
+    return tx.exam.create({
+      data: { ...body, offeringId, rooms: { create: rooms.map((roomId) => ({ roomId })) } },
+      include: { rooms: { include: { room: true } } },
+    });
   });
   res.status(201).json({ exam: examDto(exam) });
 });
@@ -152,10 +162,30 @@ examsRouter.get("/exams/:examId", async (req, res) => {
 examsRouter.patch("/exams/:examId", async (req, res) => {
   await requireExamRole(currentUser(req).id, req.params.examId, INSTRUCTOR_ONLY);
   const { roomIds: _ignored, ...body } = examBody.partial().parse(req.body);
-  const exam = await prisma.exam.update({
-    where: { id: req.params.examId },
-    data: body,
-    include: { rooms: { include: { room: true } } },
+  const exam = await serializable(async (tx) => {
+    const current = await tx.exam.findUniqueOrThrow({
+      where: { id: req.params.examId },
+      include: { rooms: true },
+    });
+    const startsAt = body.startsAt ?? current.startsAt;
+    const durationMinutes = body.durationMinutes ?? current.durationMinutes;
+    // A title-only edit shouldn't fail because of an old conflict.
+    const moved =
+      startsAt.getTime() !== current.startsAt.getTime() ||
+      durationMinutes !== current.durationMinutes;
+    if (moved) {
+      await assertRoomsAvailable(tx, {
+        roomIds: current.rooms.map((r) => r.roomId),
+        startsAt,
+        durationMinutes,
+        excludeExamId: current.id,
+      });
+    }
+    return tx.exam.update({
+      where: { id: current.id },
+      data: body,
+      include: { rooms: { include: { room: true } } },
+    });
   });
   res.json({ exam: examDto(exam) });
 });
@@ -170,21 +200,29 @@ examsRouter.delete("/exams/:examId", async (req, res) => {
 // Set which rooms the exam uses. A room can't be removed while students are seated in it.
 examsRouter.put("/exams/:examId/rooms", async (req, res) => {
   const { exam } = await requireExamRole(currentUser(req).id, req.params.examId, INSTRUCTOR_ONLY);
-  const roomIds = await assertRoomsExist(roomsBody.parse(req.body).roomIds);
-  const seatedInRemoved = await prisma.seatAssignment.count({
-    where: { examId: exam.id, roomId: { notIn: roomIds } },
-  });
-  if (seatedInRemoved > 0) {
-    throw conflict("room_in_use", "Students are seated in a room you removed; regenerate seating or move them first");
-  }
-  // Replace the room list in one transaction.
-  await prisma.$transaction([
-    prisma.examRoom.deleteMany({ where: { examId: exam.id } }),
-    prisma.examRoom.createMany({ data: roomIds.map((roomId) => ({ examId: exam.id, roomId })) }),
-  ]);
-  const updated = await prisma.exam.findUniqueOrThrow({
-    where: { id: exam.id },
-    include: { rooms: { include: { room: true } } },
+  const requestedRoomIds = roomsBody.parse(req.body).roomIds;
+  const updated = await serializable(async (tx) => {
+    const current = await tx.exam.findUniqueOrThrow({ where: { id: exam.id } });
+    const roomIds = await assertRoomsExist(tx, requestedRoomIds);
+    await assertRoomsAvailable(tx, {
+      roomIds,
+      startsAt: current.startsAt,
+      durationMinutes: current.durationMinutes,
+      excludeExamId: current.id,
+    });
+    const seatedInRemoved = await tx.seatAssignment.count({
+      where: { examId: exam.id, roomId: { notIn: roomIds } },
+    });
+    if (seatedInRemoved > 0) {
+      throw conflict("room_in_use", "Students are seated in a room you removed; regenerate seating or move them first");
+    }
+    // Replace the room list in one transaction.
+    await tx.examRoom.deleteMany({ where: { examId: exam.id } });
+    await tx.examRoom.createMany({ data: roomIds.map((roomId) => ({ examId: exam.id, roomId })) });
+    return tx.exam.findUniqueOrThrow({
+      where: { id: exam.id },
+      include: { rooms: { include: { room: true } } },
+    });
   });
   res.json({ exam: examDto(updated) });
 });
