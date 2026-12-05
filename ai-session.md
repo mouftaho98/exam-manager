@@ -1,6 +1,6 @@
 # AI Interaction Record
 
-This file provides the detailed record referenced by the "AI Assistance & Verification" section of [README.md](README.md). It documents three AI interactions that influenced the project’s development: configuring public HTTPS, implementing student ID card scanning and desiging the exam seating algorithm. Each entry includes the original prompt, a summary of the AI’s response, and how our team evaluated, adapted, and verified its recommendations. Relevant implementation files, tests, and commits are referenced throughout.
+This file provides the detailed record referenced by the "AI Assistance & Verification" section of [README.md](README.md). It documents three AI interactions that influenced the project’s development: configuring public HTTPS, implementing student ID card scanning, and designing the exam seating algorithm. Each entry includes the original prompt, a summary of the AI’s response, and how our team evaluated, adapted, and verified its recommendations. Relevant implementation files, tests, and commits are referenced throughout.
 
 ---
 
@@ -43,13 +43,13 @@ and how should the scanned value reach our check-in API?
 
 ### AI Response
 
-The AI recommended `html5-qrcode`, with a small React component that creates an `Html5Qrcode` instance, calls `start({ facingMode: "environment" })` and passes the decoded text to a callback. It described this as "QR code scanning". It suggested sending the decoded value to the check-in endpoint as the student's id.
+The AI recommended `html5-qrcode`, with a small React component that creates an `Html5Qrcode` instance, calls `start({ facingMode: "environment" })` and passes the decoded text to a callback. It described this as "QR code scanning". It suggested sending the decoded value to the check-in endpoint as the student's ID.
 
 ### What Your Team Did With It
 
 - **Useful:** The library choice and the camera pattern worked. [`CardScanner.tsx`](web/src/components/CardScanner.tsx) follows it: back camera, a callback with the decoded text, and cleanup that stops the camera when the modal closes.
-- **Incorrect / incomplete:** The AI assumed student ID cards contained QR codes rather than one-dimensional barcodes. We restricted the scanner to linear formats using `formatsToSupport` and changed the web client to send { studentNumber, roomId } instead of the internal database ID; the API still accepts studentId for backward compatibility (commit `bd5fe03`). The AI also overlooked the browser's secure context requirement for camera access, which led directly to Session 1. The comment at the top of `CardScanner.tsx` now documents this requirement.
-- **Verification:** We verified that the updated check-in API accepts student numbers through automated tests in [`api/test/checkin.test.ts`](api/test/checkin.test.ts). We addressed the camera access limitation by enabling HTTPS, as described in Session 1, and retained manual student number entry as a fallback (commit `50d80a6`, "barcode fallback").
+- **Incorrect / incomplete:** The AI assumed student ID cards contained QR codes rather than one-dimensional barcodes. We restricted the scanner to linear formats using `formatsToSupport` and added a `studentNumber` option to the check-in API so a scanned card or typed number can be matched without knowing the internal database ID (commit `bd5fe03`). Searching by name or email still checks in by `studentId`. The AI also overlooked the browser's secure context requirement for camera access, which led directly to Session 1. The comment at the top of `CardScanner.tsx` now documents this requirement.
+- **Verification:** We verified that the updated check-in API accepts student numbers through automated tests in [`api/test/checkin.test.ts`](api/test/checkin.test.ts). We addressed the camera access limitation by enabling HTTPS, as described in Session 1, and retained manual student number entry as a fallback (First added in commit `50d80a6`; manual entry and name/email search are now on the exam check-in page).
 
 
 ---
