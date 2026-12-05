@@ -88,11 +88,11 @@ Public traffic enters through a Cilium Gateway, which serves HTTPS with Let's En
 
 ## User Guide
 
-The app is live at https://uoft-rollcall.duckdns.org. Since it is deployed, the steps below can be followed on the live site directly.
+The app is live at https://uoft-rollcall.duckdns.org. We chose not to include screenshots, to keep this README clean and short. Since the app is deployed, follow the steps below in the live UI instead.
 
 ### Test accounts
 
-These accounts hold test data only, for grading:
+New instructor accounts need admin approval before they can create courses, and only our team can approve them. For ease of use, we provide an instructor account that is already approved, plus a proctor account. Both hold test data only:
 
 | Role | Email | Password |
 |---|---|---|
