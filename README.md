@@ -156,7 +156,7 @@ Instructors and proctors see every room's seat map and counts, and which student
 
 ## User Guide
 
-The app is live at https://uoft-rollcall.duckdns.org. We chose not to include screenshots, to keep this README clean and short. Since the app is deployed, follow the steps below in the live UI instead.
+The app is live at https://uoft-rollcall.duckdns.org. Screenshots of the main application features are provided in the [Features](#features) section. The following instructions can be followed directly on the deployed application.
 
 ### Test accounts
 
