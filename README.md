@@ -59,17 +59,41 @@ Public traffic enters through a Cilium Gateway, which serves HTTPS with Let's En
 
 **Accounts and roles.** Users register with an email and password and sign in with a JWT token. Roles are set per course offering, so the same person can be an instructor in one course and a proctor or student in another. Anyone can request instructor access, but an admin must approve it before they can create courses.
 
+![Login Interface](docs/images/login.png)
+
+*Figure 1: RollCall user authentication interface.*
+
 **Courses, offerings and rosters.** Instructors create a course (for example ECE1779) and a term offering (for example Fall 2026). They upload a CSV roster, which adds every student and creates an invite link for each, and they invite proctors and co-instructors the same way. Students set their own accessibility and left-handed needs in their profile.
+
+![Course Management](docs/images/courses.png)
+
+*Figure 2: Course creation and management interface.*
+
+![Roster Management](docs/images/roster.png)
+
+*Figure 3: Course roster management, role assignments, user invitations and individual seating requirements.*
 
 **Room builder.** Staff build reusable room layouts row by row, including aisles, and mark individual seats as accessible, left-handed or broken. Rooms are shared between courses.
 
+![Room Builder](docs/images/room-builder.png)
+
+*Figure 4: Interactive room builder with configurable seating layouts and special seating options.*
+
 **Automatic seating.** For each exam, the instructor picks rooms and generates seating. Students who need accessible seats are placed first, then left-handed students, then everyone else at random. The algorithm leaves an empty seat between students when space allows and never uses broken seats. If a room lacks enough special seats, it warns the instructor rather than failing. Staff can then move, swap or unseat students.
+
+![Exam Seating Map](docs/images/seating.png)
+
+*Figure 5: Generated exam seating map showing student assignments, seat spacing and colour-coded attendance status.*
 
 **Student view.** Each student can see their exam, room and seat on a map before exam day.
 
 **Exam-day check-in.** Proctors check students in from their phones, either by scanning the barcode on the student's ID card with the phone camera or by searching for the student by name, email or student number. The app shows the student's seat, or tells the proctor which room the student actually belongs in. Check-in is idempotent: checking in the same student twice returns "already checked in" instead of creating a duplicate.
 
 **Live attendance dashboard.** Instructors and proctors see every room's seat map and counts, and which students are still missing. These update in real time as check-ins happen in any room.
+
+![Exam Check-in and Live Attendance](docs/images/check-in.png)
+
+*Figure 6: Exam-day check-in interface with ID card scanning, manual search and real-time attendance tracking.*
 
 ### How this meets the course requirements
 
