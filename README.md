@@ -300,7 +300,6 @@ The application runs on DigitalOcean Kubernetes:
 | What | URL |
 |---|---|
 | Web app | https://uoft-rollcall.duckdns.org |
-| API | https://uoft-rollcall-api.duckdns.org |
 | API liveness (the process is running) | https://uoft-rollcall-api.duckdns.org/health |
 | API readiness (the API can reach the database) | https://uoft-rollcall-api.duckdns.org/ready |
 
