@@ -87,13 +87,17 @@ Public traffic enters through a Cilium Gateway, which serves HTTPS with Let's En
 
 **Student view.** Each student can see their exam, room and seat on a map before exam day.
 
+![Student Dashboard](docs/images/student-view.png)
+
+*Figure 6: Student dashboard displaying exam schedules, assigned seats, check-in status, enrolled courses and personal seating requirements.*
+
 **Exam-day check-in.** Proctors check students in from their phones, either by scanning the barcode on the student's ID card with the phone camera or by searching for the student by name, email or student number. The app shows the student's seat, or tells the proctor which room the student actually belongs in. Check-in is idempotent: checking in the same student twice returns "already checked in" instead of creating a duplicate.
 
 **Live attendance dashboard.** Instructors and proctors see every room's seat map and counts, and which students are still missing. These update in real time as check-ins happen in any room.
 
 ![Exam Check-in and Live Attendance](docs/images/check-in.png)
 
-*Figure 6: Exam-day check-in interface with ID card scanning, manual search and real-time attendance tracking.*
+*Figure 7: Exam-day check-in interface with ID card scanning, manual search and real-time attendance tracking.*
 
 ### How this meets the course requirements
 
